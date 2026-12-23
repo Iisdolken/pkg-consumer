@@ -1,0 +1,25 @@
+name: probe
+on:
+  workflow_dispatch:
+    inputs:
+      pkg:
+        default: canary-r3
+      mode:
+        default: pull
+permissions:
+  packages: write
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ${{ secrets.GITHUB_TOKEN }} | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          IMG=ghcr.io/canary-bounty-7f3a9c/${{ inputs.pkg }}:latest
+          echo MODE=${{ inputs.mode }} IMG=$IMG
+          if [ "${{ inputs.mode }}" = "pull" ]; then docker pull $IMG; echo PULL_EXIT:$?; docker image inspect $IMG --format '{{.Id}}'; fi
+          if [ "${{ inputs.mode }}" = "push" ]; then docker pull $IMG; echo PULL_EXIT:$?; docker tag $IMG ghcr.io/canary-bounty-7f3a9c/${{ inputs.pkg }}:probe-${{ github.run_id }}; docker push ghcr.io/canary-bounty-7f3a9c/${{ inputs.pkg }}:probe-${{ github.run_id }}; echo PUSH_EXIT:$?; fi
+          if [ "${{ inputs.mode }}" = "delete" ]; then VID=$(curl -s -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/orgs/canary-bounty-7f3a9c/packages/container/${{ inputs.pkg }}/versions | jq -r '.[0].id'); echo VID=$VID; curl -s -o /tmp/out -w 'DELETE_STATUS:%{http_code}\n' -X DELETE -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/orgs/canary-bounty-7f3a9c/packages/container/${{ inputs.pkg }}/versions/$VID; cat /tmp/out; fi
